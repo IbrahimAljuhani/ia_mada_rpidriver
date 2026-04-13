@@ -39,9 +39,13 @@ class PosPaymentMethod(models.Model):
     # ── POS data loading ──────────────────────────────────────────────────────
 
     @api.model
-    def _load_pos_data_fields(self, config_id):
-        """Send neoleap_ip and terminal_id to the POS browser session."""
-        params = super()._load_pos_data_fields(config_id)
+    def _load_pos_data_fields(self, config):
+        """Send neoleap_ip and terminal_id to the POS browser session.
+
+        Odoo 19.0 passes the config object (not config_id integer).
+        The parent signature is _load_pos_data_fields(self, config).
+        """
+        params = super()._load_pos_data_fields(config)
         params += ['neoleap_ip', 'terminal_id']
         return params
 

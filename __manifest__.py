@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name'    : 'Mada Terminal — RPiDriver (NeoLeap)',
-    'version' : '1.0.0',
+    'version' : '19.0.1.0.0',
     'category': 'Point of Sale',
     'summary' : 'Mada payment terminal (NeoLeap) for Odoo POS via RPiDriver — no IoT Box required',
     'author'  : 'Ibrahim Aljuhani',
@@ -10,8 +10,8 @@
     'license' : 'LGPL-3',
 
     'description': """
-Mada Terminal — RPiDriver
-=========================
+Mada Terminal — RPiDriver (Odoo 19.0)
+======================================
 Integrates NeoLeap Mada payment terminals directly into Odoo POS using
 RPiDriver, a lightweight Flask-based hardware proxy running on Raspberry Pi.
 
@@ -33,8 +33,16 @@ Key Features
   ✓ Polling-based — no long-lived browser connections
   ✓ Manual approval-code fallback  (network-loss recovery)
   ✓ Bilingual UI: Arabic for Arabic users, English otherwise
-  ✓ Compatible with Odoo 16, 17, 18  (Community & Enterprise)
+  ✓ Compatible with Odoo 19.0  (Community & Enterprise)
   ✓ One-click Test Connection button in payment method settings
+
+Odoo 19.0 — API Changes vs 16/17/18
+────────────────────────────────────
+  • PaymentInterface import: @point_of_sale/app/utils/payment/payment_interface
+  • register_payment_method import: @point_of_sale/app/services/pos_store
+  • Method names: sendPaymentRequest / sendPaymentCancel  (camelCase)
+  • Property: this.payment_method_id  (was: this.payment_method)
+  • Base sendPaymentRequest & deletePaymentLine already handle terminal logic
 
 Requirements
 ────────────
