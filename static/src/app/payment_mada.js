@@ -215,8 +215,17 @@ export class PaymentMada extends PaymentInterface {
             switch (status?.status) {
 
                 case "accepted":
+                    // transaction_id → ECRReferenceNumber (receipt + bank reconciliation)
                     if (status.transactionId) line.transaction_id = status.transactionId;
-                    if (status.authCode)      line.card_type      = status.authCode;
+                    // card_type field shows brand + auth code (Odoo POS has no
+                    // dedicated auth-code field, so we combine both for the receipt)
+                    if (status.cardType && status.authCode) {
+                        line.card_type = `${status.cardType} — ${status.authCode}`;
+                    } else if (status.cardType) {
+                        line.card_type = status.cardType;
+                    } else if (status.authCode) {
+                        line.card_type = status.authCode;
+                    }
                     line.set_payment_status("done");
                     return true;
 
