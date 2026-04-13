@@ -1,16 +1,26 @@
 /** @odoo-module */
 
-import { PaymentInterface } from "@point_of_sale/app/payment/payment_interface";
+/**
+ * Odoo 19.0 — import path changed from:
+ *   @point_of_sale/app/payment/payment_interface          (16/17/18)
+ * to:
+ *   @point_of_sale/app/utils/payment/payment_interface    (19.0)
+ */
+import { PaymentInterface } from "@point_of_sale/app/utils/payment/payment_interface";
 import { AlertDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
-import { TextInputPopup } from "@point_of_sale/app/utils/input_popups/text_input_popup";
+import { TextInputPopup } from "@point_of_sale/app/components/popups/text_input_popup/text_input_popup";
 
 /**
- * PaymentMada — RPiDriver edition
- * ─────────────────────────────────
+ * PaymentMada — RPiDriver edition (Odoo 19.0)
+ * ─────────────────────────────────────────────
  * Handles Mada payment via RPiDriver (Raspberry Pi) → NeoLeap terminal.
  *
- * Communication flow
- * ──────────────────
+ * Odoo 19.0 API changes vs 16/17/18:
+ *   • send_payment_request  → sendPaymentRequest   (camelCase)
+ *   • send_payment_cancel   → sendPaymentCancel    (camelCase)
+ *   • this.payment_method   → this.payment_method_id
+ *
+ * Communication flow:
  *   POS JS  ──POST──►  /hw_proxy/payment_terminal_transaction_start
  *                       RPiDriver opens WebSocket → NeoLeap
  *                       CHECK_STATUS → SALE (with TerminalID)
@@ -21,25 +31,33 @@ import { TextInputPopup } from "@point_of_sale/app/utils/input_popups/text_input
  *   POS JS  ──POST──►  /hw_proxy/payment_terminal_transaction_cancel
  *                       (on line delete or timeout)
  *
- * Compatible: Odoo 16, 17, 18 — Community & Enterprise.
+ * Compatible: Odoo 19.0 — Community & Enterprise.
  * Requires  : RPiDriver running on Raspberry Pi with neoleap_driver loaded.
  */
 export class PaymentMada extends PaymentInterface {
 
-    setup(pos, payment_method) {
+    setup(pos, payment_method_id) {
         super.setup(...arguments);
         this.dialog = this.env.services.dialog;
     }
 
-    // ── PaymentInterface overrides ────────────────────────────────────────────
+    // ── PaymentInterface overrides (19.0 camelCase API) ───────────────────────
 
-    send_payment_request(uuid) {
-        super.send_payment_request(uuid);
+    /**
+     * Called by Odoo 19.0 when the cashier clicks "Send" on a payment line.
+     * Method name in 19.0: sendPaymentRequest  (was: send_payment_request)
+     */
+    sendPaymentRequest(uuid) {
+        super.sendPaymentRequest(uuid);
         return this._madaPay(uuid);
     }
 
-    send_payment_cancel(order, uuid) {
-        super.send_payment_cancel(order, uuid);
+    /**
+     * Called by Odoo 19.0 when a payment line is cancelled/deleted.
+     * Method name in 19.0: sendPaymentCancel  (was: send_payment_cancel)
+     */
+    sendPaymentCancel(order, uuid) {
+        super.sendPaymentCancel(order, uuid);
         return this._madaCancel();
     }
 
@@ -66,8 +84,7 @@ export class PaymentMada extends PaymentInterface {
     /**
      * Returns the RPiDriver base URL.
      *
-     * Uses the POS Hardware Proxy address configured in POS settings
-     * (the same address used for printer, scale, and cash drawer).
+     * Uses the POS Hardware Proxy address configured in POS settings.
      * Falls back to HTTPS localhost:8069 if not set.
      */
     _getRpiUrl() {
@@ -114,7 +131,11 @@ export class PaymentMada extends PaymentInterface {
         const line  = order.payment_ids.find((l) => l.uuid === uuid);
         if (!line) return false;
 
-        const pm         = this.payment_method;
+        /**
+         * In Odoo 19.0, the payment method object is accessed via:
+         *   this.payment_method_id  (was: this.payment_method in 16/17/18)
+         */
+        const pm         = this.payment_method_id;
         const neoleapIp  = (pm.neoleap_ip  || "").trim();
         const terminalId = (pm.terminal_id || "").trim();
 
@@ -126,7 +147,7 @@ export class PaymentMada extends PaymentInterface {
                     "Please configure the NeoLeap IP address in the payment method settings."
                 )
             );
-            line.set_payment_status("retry");
+            line.setPaymentStatus("retry");
             return false;
         }
 
@@ -137,7 +158,7 @@ export class PaymentMada extends PaymentInterface {
                     "Please configure the Terminal ID (8 digits) in the payment method settings."
                 )
             );
-            line.set_payment_status("retry");
+            line.setPaymentStatus("retry");
             return false;
         }
 
@@ -148,14 +169,14 @@ export class PaymentMada extends PaymentInterface {
                     `Invalid Terminal ID: "${terminalId}". Must be exactly 8 digits.`
                 )
             );
-            line.set_payment_status("retry");
+            line.setPaymentStatus("retry");
             return false;
         }
 
         const amount  = line.amount.toFixed(2);
         const orderId = order.uid || order.name || "";
 
-        line.set_payment_status("waitingCard");
+        line.setPaymentStatus("waitingCard");
 
         // ── Start transaction on RPiDriver ─────────────────────────────────
         let startResult;
@@ -173,7 +194,7 @@ export class PaymentMada extends PaymentInterface {
                     `Could not reach RPiDriver.\nMake sure RPiDriver is running on the Raspberry Pi.\n\nError: ${err.message}`
                 )
             );
-            line.set_payment_status("retry");
+            line.setPaymentStatus("retry");
             return false;
         }
 
@@ -182,7 +203,7 @@ export class PaymentMada extends PaymentInterface {
                 startResult.message ||
                 this._t("فشل بدء عملية الدفع.", "Failed to start the transaction.")
             );
-            line.set_payment_status("retry");
+            line.setPaymentStatus("retry");
             return false;
         }
 
@@ -215,13 +236,21 @@ export class PaymentMada extends PaymentInterface {
             switch (status?.status) {
 
                 case "accepted":
+                    // transaction_id → ECRReferenceNumber (receipt + bank reconciliation)
                     if (status.transactionId) line.transaction_id = status.transactionId;
-                    if (status.authCode)      line.card_type      = status.authCode;
-                    line.set_payment_status("done");
+                    // card_type field shows brand + auth code
+                    if (status.cardType && status.authCode) {
+                        line.card_type = `${status.cardType} — ${status.authCode}`;
+                    } else if (status.cardType) {
+                        line.card_type = status.cardType;
+                    } else if (status.authCode) {
+                        line.card_type = status.authCode;
+                    }
+                    line.setPaymentStatus("done");
                     return true;
 
                 case "cancelled":
-                    line.set_payment_status("retry");
+                    line.setPaymentStatus("retry");
                     return false;
 
                 case "error": {
@@ -234,7 +263,7 @@ export class PaymentMada extends PaymentInterface {
                         : status.message ||
                           this._t("فشلت عملية الدفع. يرجى المحاولة مرة أخرى.", "Payment failed. Please try again.");
                     this._showError(msg);
-                    line.set_payment_status("retry");
+                    line.setPaymentStatus("retry");
                     return false;
                 }
 
@@ -250,7 +279,7 @@ export class PaymentMada extends PaymentInterface {
                 "Mada terminal timed out (95 seconds).\nPlease check the terminal and try again."
             )
         );
-        line.set_payment_status("retry");
+        line.setPaymentStatus("retry");
         return false;
     }
 
@@ -300,7 +329,7 @@ export class PaymentMada extends PaymentInterface {
         }
 
         line.transaction_id = code;
-        line.set_payment_status("force_done");
+        line.setPaymentStatus("force_done");
     }
 
     // ── UI ────────────────────────────────────────────────────────────────────
